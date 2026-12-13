@@ -8,12 +8,22 @@ A reproducible, offline-first lab for demonstrating identity/access reviews and 
 
 Build and operate reliable systems with least privilege, auditable access, safe configuration, verified backup and documented recovery objectives.
 
-## Current status
+## Delivery status
 
-- **Implemented in the initial foundation:** synthetic directory/RBAC access review; bounded archive creation, SHA-256 verification and non-overwriting restore drill.
-- **Scaffolded for later stages:** infrastructure automation and monitoring modules, with proposed interfaces and acceptance criteria.
-- **Planned:** LDAP/Kerberos integration, centralised identity service, configuration management, service monitoring and recovery automation.
-- **Not claimed:** production directory integration, live identity management, enterprise backup deployment or 24/7 monitoring.
+The executable foundation is currently available on [draft PR #1](https://github.com/josephchitalu2/chitalu-systems-resilience-lab/pull/1) and is awaiting owner review. The default `main` branch is only the initial project landing page; do not treat the feature-branch implementation as released until the PR is merged.
+
+The planned first release is an offline synthetic IAM access reviewer and a hash-verified backup/restore exercise. Infrastructure automation and monitoring are documentation scaffolds, not implemented services.
+
+## Review the implementation
+
+The working CLI and tests are in the feature branch for [draft PR #1](https://github.com/josephchitalu2/chitalu-systems-resilience-lab/pull/1). In an existing clone, inspect and run its checks with:
+
+```bash
+gh pr checkout 1
+bash scripts/check.sh
+```
+
+The implementation is not on `main` until the owner reviews and merges the PR. The automation and monitoring scaffolds are documentation-only future modules. After review and merge, the default branch will include the full quick start and engineering documentation.
 
 ## Quick start
 
@@ -34,5 +44,6 @@ python3 -m unittest discover -s tests -v
 - Bound archive sizes, reject unsafe paths and never overwrite restore targets.
 - Verify file hashes before restoration and test recovery as an actual operation.
 - Record RPO/RTO assumptions, residual risk and evidence.
+
 
 Read [Architecture](docs/ARCHITECTURE.md), [Threat model](docs/THREAT_MODEL.md), [Roadmap](docs/ROADMAP.md), [upstream engineering influences](docs/UPSTREAM_INFLUENCES.md) and [reuse/attribution policy](docs/REUSE_POLICY.md).
