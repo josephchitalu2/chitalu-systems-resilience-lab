@@ -10,6 +10,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
+from . import json_bounds
 
 FORMAT = "chitalu-systems-resilience-backup"
 MANIFEST_NAME = "MANIFEST.json"
@@ -131,6 +132,9 @@ def create_backup(source_dir: str, archive_path: str) -> dict[str, Any]:
         "files": [{"path": name, "size": len(data), "sha256": digest}
                   for name, data, digest in entries],
     }
+    manifest_bytes = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
+    if len(manifest_bytes) > MAX_MANIFEST_BYTES:
+        raise BackupError(f"Backup manifest exceeds the {MAX_MANIFEST_BYTES}-byte limit.")
     created = False
     try:
         fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -139,7 +143,7 @@ def create_backup(source_dir: str, archive_path: str) -> dict[str, Any]:
             with zipfile.ZipFile(stream, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
                 for name, data, _ in entries:
                     archive.writestr(name, data)
-                archive.writestr(MANIFEST_NAME, json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8"))
+                archive.writestr(MANIFEST_NAME, manifest_bytes)
             stream.flush()
             os.fsync(stream.fileno())
     except FileExistsError:
@@ -210,14 +214,23 @@ def _load_verified_archive(path_text: str) -> tuple[dict[str, Any], dict[str, by
                     manifest_info = by_name[MANIFEST_NAME]
                     if manifest_info.file_size > MAX_MANIFEST_BYTES:
                         raise BackupError("Archive manifest is too large.")
-                    manifest = json.loads(
-                        archive.read(manifest_info).decode("utf-8"),
-                        object_pairs_hook=_no_duplicate_keys,
-                        parse_constant=lambda value: (_ for _ in ()).throw(BackupError(f"Invalid JSON constant: {value}")),
-                    )
+                    manifest_text = archive.read(manifest_info).decode("utf-8")
+                    try:
+                        json_bounds.check_depth(manifest_text)
+                    except json_bounds.JsonBoundsError as exc:
+                        raise BackupError(str(exc)) from exc
+                    try:
+                        manifest = json.loads(
+                            manifest_text,
+                            object_pairs_hook=_no_duplicate_keys,
+                            parse_constant=lambda value: (_ for _ in ()).throw(BackupError(f"Invalid JSON constant: {value}")),
+                        )
+                    except RecursionError as exc:
+                        raise BackupError("Archive manifest exceeds the JSON nesting limit.") from exc
                     if not isinstance(manifest, dict) or set(manifest) != {"format", "version", "created_at", "files"}:
                         raise BackupError("Archive manifest has an invalid structure.")
-                    if manifest["format"] != FORMAT or isinstance(manifest["version"], bool) or manifest["version"] != 1:
+                    version = manifest["version"]
+                    if manifest["format"] != FORMAT or type(version) is not int or version != 1:
                         raise BackupError("Archive format or version is unsupported.")
                     if not isinstance(manifest["created_at"], str) or not manifest["created_at"]:
                         raise BackupError("Archive creation timestamp is invalid.")

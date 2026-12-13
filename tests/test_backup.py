@@ -5,7 +5,9 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
+import resilience.backup as backup_module
 from resilience.backup import BackupError, create_backup, restore_backup, verify_backup
 
 class BackupTests(unittest.TestCase):
@@ -103,6 +105,62 @@ class BackupTests(unittest.TestCase):
                 zf.writestr("MANIFEST.json", json.dumps(manifest))
             with self.assertRaises(BackupError):
                 verify_backup(str(archive))
+
+    def test_rejects_non_integer_schema_versions_in_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for index, version in enumerate((1.0, "1", None, [1])):
+                archive = root / f"bad-version-{index}.zip"
+                manifest = {
+                    "format": "chitalu-systems-resilience-backup",
+                    "version": version,
+                    "created_at": "synthetic",
+                    "files": [],
+                }
+                with zipfile.ZipFile(archive, "w") as zf:
+                    zf.writestr("MANIFEST.json", json.dumps(manifest))
+                with self.assertRaises(BackupError):
+                    verify_backup(str(archive))
+
+    def test_rejects_deeply_nested_manifest_before_parsing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "nested.zip"
+            manifest = '{"nested":' + "[" * 17 + "]" * 17 + "}"
+            with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("MANIFEST.json", manifest)
+            with self.assertRaises(BackupError):
+                verify_backup(str(archive))
+
+    def test_translates_recursion_error_from_manifest_parser(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "recursive.zip"
+            manifest = {
+                "format": "chitalu-systems-resilience-backup",
+                "version": 1,
+                "created_at": "synthetic",
+                "files": [{"path": "proof.txt", "size": 1, "sha256":
+                           "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"}],
+            }
+            with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("proof.txt", b"x")
+                zf.writestr("MANIFEST.json", json.dumps(manifest))
+            with mock.patch.object(backup_module.json, "loads", side_effect=RecursionError("forced")):
+                with self.assertRaises(BackupError) as caught:
+                    verify_backup(str(archive))
+            self.assertIn("nesting limit", str(caught.exception))
+
+    def test_enforces_manifest_size_during_creation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            source.mkdir()
+            (source / "proof.txt").write_text("safe", encoding="utf-8")
+            archive = root / "backup.zip"
+            with mock.patch.object(backup_module, "MAX_MANIFEST_BYTES", 16):
+                with self.assertRaises(BackupError):
+                    create_backup(str(source), str(archive))
+            self.assertFalse(archive.exists())
 
     def test_rejects_path_traversal_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
