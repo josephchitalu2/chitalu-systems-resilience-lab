@@ -67,7 +67,7 @@ def review_directory(snapshot: Mapping[str, Any]) -> dict[str, Any]:
     required = {"version", "privileged_permissions", "groups", "users"}
     if not isinstance(snapshot, Mapping) or set(snapshot) != required:
         raise DirectoryReviewError("Snapshot must contain version, privileged_permissions, groups and users.")
-    if snapshot["version"] != 1:
+    if isinstance(snapshot["version"], bool) or snapshot["version"] != 1:
         raise DirectoryReviewError("Only directory snapshot version 1 is supported.")
 
     privileged = set(_string_list(snapshot["privileged_permissions"], "privileged_permissions"))
