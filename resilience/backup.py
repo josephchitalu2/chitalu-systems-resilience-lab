@@ -17,6 +17,7 @@ MAX_FILES = 5_000
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_TOTAL_BYTES = 128 * 1024 * 1024
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 160 * 1024 * 1024
 EXCLUDED_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", ".mypy_cache", "node_modules"}
 
 class BackupError(ValueError):
@@ -80,7 +81,9 @@ def _collect_source(source: Path) -> list[tuple[str, bytes, str]]:
     root = source.resolve()
     entries: list[tuple[str, bytes, str]] = []
     total_bytes = 0
-    for current, directories, filenames in os.walk(root, topdown=True, followlinks=False):
+    def walk_error(error: OSError) -> None:
+        raise BackupError(f"Could not enumerate source directory: {error}") from error
+    for current, directories, filenames in os.walk(root, topdown=True, followlinks=False, onerror=walk_error):
         current_path = Path(current)
         kept = []
         for directory in sorted(directories):
@@ -111,8 +114,9 @@ def create_backup(source_dir: str, archive_path: str) -> dict[str, Any]:
     """Create a new ZIP archive; existing output is never overwritten."""
     source = Path(source_dir).absolute()
     output = Path(archive_path).absolute()
+    resolved_output = output.parent.resolve() / output.name
     try:
-        output.relative_to(source.resolve())
+        resolved_output.relative_to(source.resolve())
     except ValueError:
         pass
     else:
@@ -175,6 +179,8 @@ def _load_verified_archive(path_text: str) -> tuple[dict[str, Any], dict[str, by
         raise BackupError("Backup archive could not be inspected.") from exc
     if not stat.S_ISREG(path_stat.st_mode):
         raise BackupError("Backup archive must be a regular file, not a symlink.")
+    if path_stat.st_size > MAX_ARCHIVE_BYTES:
+        raise BackupError(f"Backup archive exceeds {MAX_ARCHIVE_BYTES} bytes.")
     try:
         with zipfile.ZipFile(path, "r") as archive:
             infos = archive.infolist()
@@ -186,7 +192,8 @@ def _load_verified_archive(path_text: str) -> tuple[dict[str, Any], dict[str, by
                 if name in by_name or info.is_dir():
                     raise BackupError("Archive has duplicate entries or directory records.")
                 mode = info.external_attr >> 16
-                if stat.S_ISLNK(mode) or (mode and not stat.S_ISREG(mode)):
+                file_type = stat.S_IFMT(mode)
+                if file_type == stat.S_IFLNK or (file_type and file_type != stat.S_IFREG):
                     raise BackupError("Archive contains a non-regular file entry.")
                 if info.flag_bits & 0x1:
                     raise BackupError("Encrypted archive members are not supported.")
