@@ -217,7 +217,7 @@ def _load_verified_archive(path_text: str) -> tuple[dict[str, Any], dict[str, by
                     )
                     if not isinstance(manifest, dict) or set(manifest) != {"format", "version", "created_at", "files"}:
                         raise BackupError("Archive manifest has an invalid structure.")
-                    if manifest["format"] != FORMAT or manifest["version"] != 1:
+                    if manifest["format"] != FORMAT or isinstance(manifest["version"], bool) or manifest["version"] != 1:
                         raise BackupError("Archive format or version is unsupported.")
                     if not isinstance(manifest["created_at"], str) or not manifest["created_at"]:
                         raise BackupError("Archive creation timestamp is invalid.")
