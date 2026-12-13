@@ -7,6 +7,7 @@ import stat
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from . import json_bounds
 
 MAX_INPUT_BYTES = 1_048_576
 _USERNAME = re.compile(r"^[A-Za-z0-9._@-]{2,80}$")
@@ -47,11 +48,19 @@ def _read_json(path_text: str) -> Any:
         identity_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
         if identity_before != identity_after:
             raise DirectoryReviewError("Directory snapshot changed while being read.")
-        return json.loads(
-            b"".join(chunks).decode("utf-8"),
-            object_pairs_hook=_no_duplicate_keys,
-            parse_constant=lambda value: (_ for _ in ()).throw(DirectoryReviewError(f"Invalid JSON constant: {value}")),
-        )
+        text = b"".join(chunks).decode("utf-8")
+        try:
+            json_bounds.check_depth(text)
+        except json_bounds.JsonBoundsError as exc:
+            raise DirectoryReviewError(str(exc)) from exc
+        try:
+            return json.loads(
+                text,
+                object_pairs_hook=_no_duplicate_keys,
+                parse_constant=lambda value: (_ for _ in ()).throw(DirectoryReviewError(f"Invalid JSON constant: {value}")),
+            )
+        except RecursionError as exc:
+            raise DirectoryReviewError("Directory snapshot exceeds the JSON nesting limit.") from exc
     finally:
         os.close(fd)
 
@@ -67,7 +76,7 @@ def review_directory(snapshot: Mapping[str, Any]) -> dict[str, Any]:
     required = {"version", "privileged_permissions", "groups", "users"}
     if not isinstance(snapshot, Mapping) or set(snapshot) != required:
         raise DirectoryReviewError("Snapshot must contain version, privileged_permissions, groups and users.")
-    if isinstance(snapshot["version"], bool) or snapshot["version"] != 1:
+    if type(snapshot["version"]) is not int or snapshot["version"] != 1:
         raise DirectoryReviewError("Only directory snapshot version 1 is supported.")
 
     privileged = set(_string_list(snapshot["privileged_permissions"], "privileged_permissions"))

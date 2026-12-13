@@ -2,7 +2,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import resilience.iam_review as iam_module
 from resilience.iam_review import DirectoryReviewError, review_directory, review_file
 
 class IAMReviewTests(unittest.TestCase):
@@ -52,6 +54,28 @@ class IAMReviewTests(unittest.TestCase):
             path.write_text('{"version":1,"version":1}', encoding="utf-8")
             with self.assertRaises(DirectoryReviewError):
                 review_file(str(path))
+
+    def test_rejects_non_integer_snapshot_versions(self):
+        for version in (1.0, "1", True, None, [1]):
+            bad = dict(self.snapshot, version=version)
+            with self.assertRaises(DirectoryReviewError):
+                review_directory(bad)
+
+    def test_rejects_deeply_nested_snapshot_before_parsing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested.json"
+            path.write_text('{"nested":' + "[" * 17 + "]" * 17 + "}", encoding="utf-8")
+            with self.assertRaises(DirectoryReviewError):
+                review_file(str(path))
+
+    def test_translates_recursion_error_from_snapshot_parser(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "recursive.json"
+            path.write_text(json.dumps(self.snapshot), encoding="utf-8")
+            with mock.patch.object(iam_module.json, "loads", side_effect=RecursionError("forced")):
+                with self.assertRaises(DirectoryReviewError) as caught:
+                    review_file(str(path))
+            self.assertIn("nesting limit", str(caught.exception))
 
     def test_rejects_symlink_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
