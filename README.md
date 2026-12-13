@@ -8,12 +8,11 @@ A reproducible, offline-first lab for demonstrating identity/access reviews and 
 
 Build and operate reliable systems with least privilege, auditable access, safe configuration, verified backup and documented recovery objectives.
 
-## Current status
+## Delivery status
 
-- **Implemented in the initial foundation:** synthetic directory/RBAC access review; bounded archive creation, SHA-256 verification and non-overwriting restore drill.
-- **Scaffolded for later stages:** infrastructure automation and monitoring modules, with proposed interfaces and acceptance criteria.
-- **Planned:** LDAP/Kerberos integration, centralised identity service, configuration management, service monitoring and recovery automation.
-- **Not claimed:** production directory integration, live identity management, enterprise backup deployment or 24/7 monitoring.
+The executable foundation is currently available on [draft PR #1](https://github.com/josephchitalu2/chitalu-systems-resilience-lab/pull/1) and is awaiting owner review. The default `main` branch is only the initial project landing page; do not treat the feature-branch implementation as released until the PR is merged.
+
+The planned first release is an offline synthetic IAM access reviewer and a hash-verified backup/restore exercise. Infrastructure automation and monitoring are documentation scaffolds, not implemented services.
 
 ## Quick start
 
