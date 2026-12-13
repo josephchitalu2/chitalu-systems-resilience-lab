@@ -171,97 +171,120 @@ def _no_duplicate_keys(pairs):
         result[key] = value
     return result
 
-def _load_verified_archive(path_text: str) -> tuple[dict[str, Any], dict[str, bytes]]:
+def _load_verified_archive(path_text: str) -> tuple[dict[str, Any], dict[str, bytes], str]:
+    """Read one bounded archive through a no-follow file descriptor."""
     path = Path(path_text)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        path_stat = path.lstat()
+        fd = os.open(path, flags)
     except OSError as exc:
-        raise BackupError("Backup archive could not be inspected.") from exc
-    if not stat.S_ISREG(path_stat.st_mode):
-        raise BackupError("Backup archive must be a regular file, not a symlink.")
-    if path_stat.st_size > MAX_ARCHIVE_BYTES:
-        raise BackupError(f"Backup archive exceeds {MAX_ARCHIVE_BYTES} bytes.")
+        raise BackupError("Backup archive could not be safely opened.") from exc
+
     try:
-        with zipfile.ZipFile(path, "r") as archive:
-            infos = archive.infolist()
-            if not infos or len(infos) > MAX_FILES + 1:
-                raise BackupError("Archive has an invalid number of entries.")
-            by_name = {}
-            for info in infos:
-                name = _safe_member_name(info.filename)
-                if name in by_name or info.is_dir():
-                    raise BackupError("Archive has duplicate entries or directory records.")
-                mode = info.external_attr >> 16
-                file_type = stat.S_IFMT(mode)
-                if file_type == stat.S_IFLNK or (file_type and file_type != stat.S_IFREG):
-                    raise BackupError("Archive contains a non-regular file entry.")
-                if info.flag_bits & 0x1:
-                    raise BackupError("Encrypted archive members are not supported.")
-                by_name[name] = info
-            if MANIFEST_NAME not in by_name:
-                raise BackupError("Archive manifest is missing.")
-            manifest_info = by_name[MANIFEST_NAME]
-            if manifest_info.file_size > MAX_MANIFEST_BYTES:
-                raise BackupError("Archive manifest is too large.")
-            manifest = json.loads(
-                archive.read(manifest_info).decode("utf-8"),
-                object_pairs_hook=_no_duplicate_keys,
-                parse_constant=lambda value: (_ for _ in ()).throw(BackupError(f"Invalid JSON constant: {value}")),
-            )
-            if not isinstance(manifest, dict) or set(manifest) != {"format", "version", "created_at", "files"}:
-                raise BackupError("Archive manifest has an invalid structure.")
-            if manifest["format"] != FORMAT or manifest["version"] != 1:
-                raise BackupError("Archive format or version is unsupported.")
-            records = manifest["files"]
-            if not isinstance(records, list) or not 1 <= len(records) <= MAX_FILES:
-                raise BackupError("Archive manifest has an invalid file list.")
-            expected = {}
-            total = 0
-            for record in records:
-                if not isinstance(record, dict) or set(record) != {"path", "size", "sha256"}:
-                    raise BackupError("Archive manifest contains an invalid file record.")
-                name = _safe_member_name(record["path"])
-                size, digest = record["size"], record["sha256"]
-                if name == MANIFEST_NAME or name in expected:
-                    raise BackupError("Archive manifest contains a reserved or duplicate path.")
-                if isinstance(size, bool) or not isinstance(size, int) or not 0 <= size <= MAX_FILE_BYTES:
-                    raise BackupError(f"Invalid file size in manifest: {name}")
-                if not isinstance(digest, str) or len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
-                    raise BackupError(f"Invalid SHA-256 in manifest: {name}")
-                total += size
-                if total > MAX_TOTAL_BYTES:
-                    raise BackupError("Archive exceeds the total uncompressed byte limit.")
-                expected[name] = (size, digest)
-            if set(by_name) != set(expected) | {MANIFEST_NAME}:
-                raise BackupError("Archive contents do not match the manifest.")
-            payloads = {}
-            for name, (size, digest) in expected.items():
-                info = by_name[name]
-                if info.file_size != size or info.file_size > MAX_FILE_BYTES:
-                    raise BackupError(f"Archive size does not match manifest: {name}")
-                data = archive.read(info)
-                if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
-                    raise BackupError(f"SHA-256 verification failed: {name}")
-                payloads[name] = data
-            return manifest, payloads
-    except (zipfile.BadZipFile, UnicodeError, json.JSONDecodeError, KeyError, RuntimeError) as exc:
-        if isinstance(exc, BackupError):
-            raise
-        raise BackupError(f"Could not verify backup archive: {exc}") from exc
+        with os.fdopen(fd, "rb") as stream:
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode):
+                raise BackupError("Backup archive must be a regular file, not a symlink.")
+            if before.st_size > MAX_ARCHIVE_BYTES:
+                raise BackupError(f"Backup archive exceeds {MAX_ARCHIVE_BYTES} bytes.")
+
+            try:
+                with zipfile.ZipFile(stream, "r") as archive:
+                    infos = archive.infolist()
+                    if not infos or len(infos) > MAX_FILES + 1:
+                        raise BackupError("Archive has an invalid number of entries.")
+                    by_name = {}
+                    for info in infos:
+                        name = _safe_member_name(info.filename)
+                        if name in by_name or info.is_dir():
+                            raise BackupError("Archive has duplicate entries or directory records.")
+                        mode = info.external_attr >> 16
+                        file_type = stat.S_IFMT(mode)
+                        if file_type == stat.S_IFLNK or (file_type and file_type != stat.S_IFREG):
+                            raise BackupError("Archive contains a non-regular file entry.")
+                        if info.flag_bits & 0x1:
+                            raise BackupError("Encrypted archive members are not supported.")
+                        by_name[name] = info
+                    if MANIFEST_NAME not in by_name:
+                        raise BackupError("Archive manifest is missing.")
+                    manifest_info = by_name[MANIFEST_NAME]
+                    if manifest_info.file_size > MAX_MANIFEST_BYTES:
+                        raise BackupError("Archive manifest is too large.")
+                    manifest = json.loads(
+                        archive.read(manifest_info).decode("utf-8"),
+                        object_pairs_hook=_no_duplicate_keys,
+                        parse_constant=lambda value: (_ for _ in ()).throw(BackupError(f"Invalid JSON constant: {value}")),
+                    )
+                    if not isinstance(manifest, dict) or set(manifest) != {"format", "version", "created_at", "files"}:
+                        raise BackupError("Archive manifest has an invalid structure.")
+                    if manifest["format"] != FORMAT or manifest["version"] != 1:
+                        raise BackupError("Archive format or version is unsupported.")
+                    if not isinstance(manifest["created_at"], str) or not manifest["created_at"]:
+                        raise BackupError("Archive creation timestamp is invalid.")
+                    records = manifest["files"]
+                    if not isinstance(records, list) or not 1 <= len(records) <= MAX_FILES:
+                        raise BackupError("Archive manifest has an invalid file list.")
+                    expected = {}
+                    total = 0
+                    for record in records:
+                        if not isinstance(record, dict) or set(record) != {"path", "size", "sha256"}:
+                            raise BackupError("Archive manifest contains an invalid file record.")
+                        name = _safe_member_name(record["path"])
+                        size, digest = record["size"], record["sha256"]
+                        if name == MANIFEST_NAME or name in expected:
+                            raise BackupError("Archive manifest contains a reserved or duplicate path.")
+                        if isinstance(size, bool) or not isinstance(size, int) or not 0 <= size <= MAX_FILE_BYTES:
+                            raise BackupError(f"Invalid file size in manifest: {name}")
+                        if not isinstance(digest, str) or len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
+                            raise BackupError(f"Invalid SHA-256 in manifest: {name}")
+                        total += size
+                        if total > MAX_TOTAL_BYTES:
+                            raise BackupError("Archive exceeds the total uncompressed byte limit.")
+                        expected[name] = (size, digest)
+                    if set(by_name) != set(expected) | {MANIFEST_NAME}:
+                        raise BackupError("Archive contents do not match the manifest.")
+                    payloads = {}
+                    for name, (size, digest) in expected.items():
+                        info = by_name[name]
+                        if info.file_size != size or info.file_size > MAX_FILE_BYTES:
+                            raise BackupError(f"Archive size does not match manifest: {name}")
+                        data = archive.read(info)
+                        if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+                            raise BackupError(f"SHA-256 verification failed: {name}")
+                        payloads[name] = data
+            except (zipfile.BadZipFile, UnicodeError, json.JSONDecodeError, KeyError, RuntimeError) as exc:
+                if isinstance(exc, BackupError):
+                    raise
+                raise BackupError(f"Could not verify backup archive: {exc}") from exc
+
+            # Hash the same file descriptor used for verification, not a path
+            # that could be swapped after validation.
+            stream.seek(0)
+            archive_digest = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                archive_digest.update(chunk)
+            after = os.fstat(stream.fileno())
+            before_id = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+            after_id = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+            if before_id != after_id:
+                raise BackupError("Backup archive changed while being verified.")
+            return manifest, payloads, archive_digest.hexdigest()
+    except OSError as exc:
+        raise BackupError(f"Could not read backup archive safely: {exc}") from exc
 
 def verify_backup(archive_path: str) -> dict[str, Any]:
-    manifest, payloads = _load_verified_archive(archive_path)
+    manifest, payloads, archive_digest = _load_verified_archive(archive_path)
     return {
         "verified": True,
         "files": len(payloads),
         "total_bytes": sum(len(data) for data in payloads.values()),
         "created_at": manifest["created_at"],
-        "archive_sha256": _hash_file(Path(archive_path)),
+        "archive_sha256": archive_digest,
     }
 
 def restore_backup(archive_path: str, destination_dir: str) -> dict[str, Any]:
     """Verify the archive first, then restore into a new non-existing directory."""
-    _, payloads = _load_verified_archive(archive_path)
+    _, payloads, _ = _load_verified_archive(archive_path)
     destination = Path(destination_dir).absolute()
     if destination.exists() or destination.is_symlink():
         raise BackupError("Restore destination already exists; refusing to overwrite it.")
