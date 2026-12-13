@@ -14,17 +14,16 @@ The executable foundation is currently available on [draft PR #1](https://github
 
 The planned first release is an offline synthetic IAM access reviewer and a hash-verified backup/restore exercise. Infrastructure automation and monitoring are documentation scaffolds, not implemented services.
 
-## Quick start
+## Review the implementation
 
-Requires Python 3.10+ and uses only the Python standard library.
+The working CLI and tests are in the feature branch for [draft PR #1](https://github.com/josephchitalu2/chitalu-systems-resilience-lab/pull/1). In an existing clone, inspect and run its checks with:
 
 ```bash
-python3 -m resilience iam-review examples/directory.json
-python3 -m resilience backup create examples/demo-source ./build/demo-backup.zip
-python3 -m resilience backup verify ./build/demo-backup.zip
-python3 -m resilience backup restore ./build/demo-backup.zip ./build/restored-demo
-python3 -m unittest discover -s tests -v
+gh pr checkout 1
+bash scripts/check.sh
 ```
+
+The implementation is not on `main` until the owner reviews and merges the PR. The automation and monitoring scaffolds are documentation-only future modules. After review and merge, the default branch will include the full quick start and engineering documentation.
 
 ## Engineering principles
 
@@ -34,4 +33,3 @@ python3 -m unittest discover -s tests -v
 - Verify file hashes before restoration and test recovery as an actual operation.
 - Record RPO/RTO assumptions, residual risk and evidence.
 
-Read [Architecture](docs/ARCHITECTURE.md), [Threat model](docs/THREAT_MODEL.md) and [Roadmap](docs/ROADMAP.md).
