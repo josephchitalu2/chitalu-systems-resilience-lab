@@ -73,6 +73,37 @@ class BackupTests(unittest.TestCase):
             with self.assertRaises(BackupError):
                 verify_backup(str(replacement))
 
+
+    def test_rejects_symlink_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            source.mkdir()
+            (source / "proof.txt").write_text("safe", encoding="utf-8")
+            archive = root / "backup.zip"
+            create_backup(str(source), str(archive))
+            link = root / "backup-link.zip"
+            link.symlink_to(archive)
+            with self.assertRaises(BackupError):
+                verify_backup(str(link))
+
+    def test_rejects_boolean_schema_version_in_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "bad-version.zip"
+            manifest = {
+                "format": "chitalu-systems-resilience-backup",
+                "version": True,
+                "created_at": "synthetic",
+                "files": [{"path": "proof.txt", "size": 1,
+                           "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"}]
+            }
+            with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("proof.txt", b"x")
+                zf.writestr("MANIFEST.json", json.dumps(manifest))
+            with self.assertRaises(BackupError):
+                verify_backup(str(archive))
+
     def test_rejects_path_traversal_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
