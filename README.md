@@ -25,6 +25,18 @@ bash scripts/check.sh
 
 The implementation is not on `main` until the owner reviews and merges the PR. The automation and monitoring scaffolds are documentation-only future modules. After review and merge, the default branch will include the full quick start and engineering documentation.
 
+## Quick start
+
+Requires Python 3.10+ and uses only the Python standard library.
+
+```bash
+python3 -m resilience iam-review examples/directory.json
+python3 -m resilience backup create examples/demo-source ./build/demo-backup.zip
+python3 -m resilience backup verify ./build/demo-backup.zip
+python3 -m resilience backup restore ./build/demo-backup.zip ./build/restored-demo
+python3 -m unittest discover -s tests -v
+```
+
 ## Engineering principles
 
 - Use synthetic accounts and files only.
@@ -33,3 +45,5 @@ The implementation is not on `main` until the owner reviews and merges the PR. T
 - Verify file hashes before restoration and test recovery as an actual operation.
 - Record RPO/RTO assumptions, residual risk and evidence.
 
+
+Read [Architecture](docs/ARCHITECTURE.md), [Threat model](docs/THREAT_MODEL.md), [Roadmap](docs/ROADMAP.md), [upstream engineering influences](docs/UPSTREAM_INFLUENCES.md) and [reuse/attribution policy](docs/REUSE_POLICY.md).
