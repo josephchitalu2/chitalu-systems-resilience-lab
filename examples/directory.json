@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "privileged_permissions": ["directory.admin", "server.root", "backup.restore"],
+  "groups": {
+    "helpdesk": {"permissions": ["ticket.read", "password.reset"]},
+    "server-operators": {"permissions": ["server.read", "backup.restore"]},
+    "finance-readers": {"permissions": ["finance.read"]}
+  },
+  "users": [
+    {
+      "username": "ada.demo",
+      "active": true,
+      "groups": ["helpdesk"],
+      "direct_permissions": [],
+      "last_login_days_ago": 4
+    },
+    {
+      "username": "grace.demo",
+      "active": true,
+      "groups": ["server-operators"],
+      "direct_permissions": [],
+      "last_login_days_ago": 110
+    },
+    {
+      "username": "alan.demo",
+      "active": false,
+      "groups": ["server-operators"],
+      "direct_permissions": ["directory.admin"],
+      "last_login_days_ago": 220
+    }
+  ]
+}
